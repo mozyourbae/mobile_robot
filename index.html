@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ESP32 Robot Controller</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            cockpit: {
+              bg: '#090d16',
+              panel: '#111827',
+              border: '#1f2937',
+              accent: '#38bdf8',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.08), transparent 35%),
+        radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.06), transparent 35%);
+      color: #f3f4f6;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+
+    /* Styling area D-pad agar sentuhan tahan tidak men-scroll atau menyeleksi teks */
+    .dpad-btn {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: transform 0.08s ease, box-shadow 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .dpad-btn.active {
+      transform: scale(0.94) translateY(2px);
+      background-color: #0284c7 !important;
+      border-color: #7dd3fc !important;
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.5), inset 0 2px 6px rgba(255, 255, 255, 0.25);
+      color: #ffffff !important;
+    }
+
+    .dpad-stop.active {
+      background-color: #dc2626 !important;
+      border-color: #fca5a5 !important;
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.55), inset 0 2px 6px rgba(255, 255, 255, 0.2);
+    }
+
+    /* Custom range slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 10px;
+      border-radius: 9999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 26px;
+      width: 26px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 3px solid #0f172a;
+      margin-top: -9px;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+      cursor: pointer;
+    }
+    input[type="range"]::-moz-range-track {
+      height: 10px;
+      border-radius: 9999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+    input[type="range"]::-moz-range-thumb {
+      height: 26px;
+      width: 26px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 3px solid #0f172a;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+      cursor: pointer;
+    }
+
+    /* Grid latar arena simulasi robot */
+    .radar-grid {
+      background-size: 20px 20px;
+      background-image:
+        linear-gradient(to right, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+    }
+
+    /* Scrollbar rapi untuk panel log */
+    .log-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .log-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+      border-radius: 9999px;
+    }
+    .log-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+  <!-- Header -->
+  <header class="w-full border-b border-slate-800/80 bg-slate-950/70 backdrop-blur-md sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shadow-lg shadow-sky-500/10">
+          <!-- Ikon Robot SVG -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="8" width="16" height="12" rx="3"></rect>
+            <path d="M12 8V4"></path>
+            <circle cx="12" cy="3" r="1"></circle>
+            <circle cx="9" cy="14" r="1.2" fill="currentColor"></circle>
+            <circle cx="15" cy="14" r="1.2" fill="currentColor"></circle>
+            <path d="M9 17h6"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">ESP32 Robot Controller</h1>
+          <p class="text-[11px] sm:text-xs text-slate-400">Cockpit Web Kendali Mobile Robot</p>
+        </div>
+      </div>
+
+      <!-- Indikator Status Koneksi -->
+      <div id="statusBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border border-slate-700 bg-slate-900 text-slate-300 shrink-0">
+        <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+        <span id="statusText">Terputus</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Konten Utama -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-4 py-5 flex flex-col gap-5">
+    <!-- Panel 1: Pengaturan Koneksi & Mode Simulasi -->
+    <section class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 sm:p-5 shadow-xl">
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div class="flex-1">
+          <label for="espUrl" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            URL / Alamat IP ESP32
+          </label>
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <input
+              id="espUrl"
+              type="text"
+              value="http://192.168.4.1"
+              placeholder="http://192.168.4.1"
+              class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm font-mono text-sky-300 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
+            />
+            <button
+              id="btnPing"
+              type="button"
+              class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-semibold text-sm transition flex items-center justify-center gap-2 shrink-0 shadow-lg shadow-sky-500/20"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <circle cx="12" cy="20" r="1"></circle>
+              </svg>
+              Test Koneksi / Ping
+            </button>
+          </div>
+        </div>
+
+        <!-- Toggle Mode Simulasi (Offline Demo) -->
+        <div class="flex items-center justify-between lg:justify-end gap-3 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800">
+          <div>
+            <p class="text-sm font-semibold text-white">Mode Simulasi (Offline Demo)</p>
+            <p class="text-xs text-slate-400">Uji tombol & animasi tanpa Wi-Fi robot</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input id="simToggle" type="checkbox" class="sr-only peer" />
+            <div class="w-12 h-7 bg-slate-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-400/60 rounded-full peer peer-checked:bg-emerald-500 transition after:content-[''] after:absolute after:top-1 after:left-1 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></div>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Grid Utama: Kontrol D-Pad & Telemetri/Slider -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <!-- Panel Kiri: Kontrol D-Pad -->
+      <section class="lg:col-span-7 rounded-2xl bg-slate-900/80 border border-slate-800 p-5 sm:p-6 shadow-xl flex flex-col items-center justify-between">
+        <div class="w-full flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">Kontrol Arah (D-Pad)</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Tahan tombol atau gunakan keyboard <span class="font-mono text-slate-300">W/A/S/D</span> / Panah</p>
+          </div>
+          <span id="activeDirBadge" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 font-mono text-xs font-semibold text-sky-400">
+            DIR: STOP
+          </span>
+        </div>
+
+        <!-- Area D-Pad 3x3 -->
+        <div class="w-full max-w-[320px] grid grid-cols-3 gap-3 sm:gap-3.5 my-2">
+          <!-- Baris 1 -->
+          <div></div>
+          <button
+            data-dir="fwd"
+            type="button"
+            aria-label="Maju"
+            class="dpad-btn h-20 sm:h-24 rounded-2xl bg-slate-800 border-2 border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 shadow-lg hover:bg-slate-700/80"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+            <span class="text-xs font-bold tracking-wider">MAJU</span>
+            <span class="text-[10px] font-mono text-slate-400">W</span>
+          </button>
+          <div></div>
+
+          <!-- Baris 2 -->
+          <button
+            data-dir="left"
+            type="button"
+            aria-label="Kiri"
+            class="dpad-btn h-20 sm:h-24 rounded-2xl bg-slate-800 border-2 border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 shadow-lg hover:bg-slate-700/80"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            <span class="text-xs font-bold tracking-wider">KIRI</span>
+            <span class="text-[10px] font-mono text-slate-400">A</span>
+          </button>
+
+          <button
+            data-dir="stop"
+            type="button"
+            aria-label="Stop"
+            class="dpad-btn dpad-stop h-20 sm:h-24 rounded-2xl bg-red-600/20 border-2 border-red-500/60 text-red-300 flex flex-col items-center justify-center gap-1 shadow-lg hover:bg-red-600/30"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            <span class="text-xs font-bold tracking-wider">STOP</span>
+            <span class="text-[10px] font-mono text-red-300/80">SPASI</span>
+          </button>
+
+          <button
+            data-dir="right"
+            type="button"
+            aria-label="Kanan"
+            class="dpad-btn h-20 sm:h-24 rounded-2xl bg-slate-800 border-2 border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 shadow-lg hover:bg-slate-700/80"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            <span class="text-xs font-bold tracking-wider">KANAN</span>
+            <span class="text-[10px] font-mono text-slate-400">D</span>
+          </button>
+
+          <!-- Baris 3 -->
+          <div></div>
+          <button
+            data-dir="back"
+            type="button"
+            aria-label="Mundur"
+            class="dpad-btn h-20 sm:h-24 rounded-2xl bg-slate-800 border-2 border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 shadow-lg hover:bg-slate-700/80"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            <span class="text-xs font-bold tracking-wider">MUNDUR</span>
+            <span class="text-[10px] font-mono text-slate-400">S</span>
+          </button>
+          <div></div>
+        </div>
+
+        <p class="text-[11px] text-slate-500 mt-3 text-center">
+          Perintah dikirim otomatis setiap <span class="font-mono text-slate-300">120ms</span> saat ditahan & langsung mengirim <span class="font-mono text-red-400">stop</span> saat dilepas.
+        </p>
+      </section>
+
+      <!-- Panel Kanan: Slider Kecepatan PWM + Visualizer Simulasi Robot -->
+      <section class="lg:col-span-5 flex flex-col gap-5">
+        <!-- Slider PWM -->
+        <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">Kecepatan (PWM)</h2>
+              <p class="text-xs text-slate-400">Rentang motor 80 – 255</p>
+            </div>
+            <div class="text-right">
+              <span id="speedValue" class="text-2xl font-extrabold font-mono text-sky-400">180</span>
+              <span id="speedPercent" class="block text-xs font-semibold text-emerald-400">71%</span>
+            </div>
+          </div>
+
+          <input id="speedSlider" type="range" min="80" max="255" value="180" class="w-full my-2" />
+
+          <div class="flex justify-between text-[11px] font-mono text-slate-500 mt-1">
+            <span>80 (Lambat)</span>
+            <span>168 (Sedang)</span>
+            <span>255 (Maks)</span>
+          </div>
+        </div>
+
+        <!-- Visualizer Arena Robot Mini -->
+        <div class="flex-1 rounded-2xl bg-slate-900/80 border border-slate-800 p-5 shadow-xl flex flex-col justify-between min-h-[210px]">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">Preview Arah Robot</h2>
+            <button id="btnResetPos" type="button" class="text-xs text-sky-400 hover:text-sky-300 font-medium transition">
+              Reset Posisi
+            </button>
+          </div>
+
+          <div id="arena" class="relative flex-1 min-h-[150px] rounded-xl bg-slate-950 border border-slate-800 radar-grid overflow-hidden flex items-center justify-center">
+            <!-- Robot Mini -->
+            <div
+              id="simRobot"
+              class="absolute w-12 h-14 rounded-xl bg-sky-500/20 border-2 border-sky-400 shadow-lg shadow-sky-500/30 flex flex-col items-center justify-start pt-1.5 transition-transform duration-75"
+              style="transform: translate(0px, 0px) rotate(0deg);"
+            >
+              <!-- Lampu Depan / Arah Hidung Robot -->
+              <div class="w-6 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></div>
+              <!-- Roda Kiri & Kanan -->
+              <div class="absolute -left-2 top-3 w-1.5 h-8 rounded-full bg-slate-300"></div>
+              <div class="absolute -right-2 top-3 w-1.5 h-8 rounded-full bg-slate-300"></div>
+              <span class="mt-2 text-[9px] font-mono font-bold text-sky-200">BOT</span>
+            </div>
+
+            <div class="absolute bottom-2 left-2.5 text-[10px] font-mono text-slate-500">
+              <span id="simLabel">Menunggu perintah...</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Panel Log Aktivitas -->
+    <section class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 sm:p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">Log Aktivitas</h2>
+        </div>
+        <button id="btnClearLog" type="button" class="text-xs font-medium text-slate-400 hover:text-white px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 transition">
+          Bersihkan
+        </button>
+      </div>
+      <div id="logContainer" class="log-scroll max-h-40 overflow-y-auto rounded-xl bg-slate-950 border border-slate-800 p-3 font-mono text-xs space-y-1.5">
+        <div class="text-slate-500">Siap digunakan. Klik <span class="text-sky-400">Test Koneksi / Ping</span> atau aktifkan <span class="text-emerald-400">Mode Simulasi</span>.</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="w-full border-t border-slate-800/80 bg-slate-950/60 mt-4">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+      <p>Pastikan HP/Laptop tersambung ke Wi-Fi robot (<span class="font-mono text-slate-300">ESP32-Robot</span>) sebelum mengontrol.</p>
+      <button id="btnOpenGuide" type="button" class="text-sky-400 hover:text-sky-300 font-semibold underline underline-offset-4 transition">
+        Panduan Menghubungkan ke ESP32
+      </button>
+    </div>
+  </footer>
+
+  <!-- Modal Panduan -->
+  <div id="guideModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <h3 class="text-base font-bold text-white">Cara Menghubungkan ke ESP32</h3>
+        <button id="btnCloseGuide" type="button" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-5 space-y-3 text-sm text-slate-300 leading-relaxed">
+        <ol class="list-decimal list-inside space-y-2">
+          <li>Nyalakan ESP32 lalu sambungkan HP/laptop ke hotspot Wi-Fi <code class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono text-xs">ESP32-Robot</code> (password: <code class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono text-xs">12345678</code>).</li>
+          <li>Jika muncul notifikasi <em>"Tidak ada akses internet"</em>, pilih <strong>Tetap terhubung</strong>.</li>
+          <li>Biarkan kolom URL di atas tetap <code class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono text-xs">http://192.168.4.1</code> lalu tekan <strong>Test Koneksi / Ping</strong>.</li>
+          <li>Jika ingin menyimpan web ini langsung di dalam ESP32, salin seluruh kode HTML file ini ke dalam variabel <code class="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono text-xs">R"rawliteral( ... )rawliteral"</code> pada sketch Arduino Anda, lalu upload ulang.</li>
+        </ol>
+        <p class="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mt-2">
+          <strong>Catatan CORS / Offline:</strong> Jika file HTML ini dibuka terpisah dari komputer/HP (bukan dari 192.168.4.1), browser tetap akan mengirim request ke ESP32. Jika status gagal karena blokir browser, tanamkan langsung ke dalam ESP32 atau aktifkan header CORS di server ESP32.
+        </p>
+      </div>
+      <div class="px-5 py-3 bg-slate-950/60 border-t border-slate-800 flex justify-end">
+        <button id="btnCloseGuideFooter" type="button" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition">
+          Mengerti
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Elemen DOM
+    const espUrlInput = document.getElementById('espUrl');
+    const btnPing = document.getElementById('btnPing');
+    const simToggle = document.getElementById('simToggle');
+    const statusBadge = document.getElementById('statusBadge');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const speedSlider = document.getElementById('speedSlider');
+    const speedValue = document.getElementById('speedValue');
+    const speedPercent = document.getElementById('speedPercent');
+    const activeDirBadge = document.getElementById('activeDirBadge');
+    const logContainer = document.getElementById('logContainer');
+    const btnClearLog = document.getElementById('btnClearLog');
+    const simRobot = document.getElementById('simRobot');
+    const simLabel = document.getElementById('simLabel');
+    const arena = document.getElementById('arena');
+    const btnResetPos = document.getElementById('btnResetPos');
+    const guideModal = document.getElementById('guideModal');
+    const btnOpenGuide = document.getElementById('btnOpenGuide');
+    const btnCloseGuide = document.getElementById('btnCloseGuide');
+    const btnCloseGuideFooter = document.getElementById('btnCloseGuideFooter');
+    const dpadButtons = document.querySelectorAll('.dpad-btn[data-dir]');
+
+    // State Aplikasi
+    let holdTimer = null;
+    let activeDir = null;
+    let robotX = 0;
+    let robotY = 0;
+    let robotAngle = 0; // derajat, 0 = menghadap atas
+
+    // Helper: Ambil base URL yang sudah dirapikan
+    function getBaseUrl() {
+      let url = espUrlInput.value.trim();
+      if (!url) url = 'http://192.168.4.1';
+      return url.replace(/\/+$/, '');
+    }
+
+    // Helper: Update indikator status koneksi
+    function setConnectionStatus(state, label) {
+      statusBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border shrink-0 transition';
+      if (state === 'connected') {
+        statusBadge.classList.add('border-emerald-500/40', 'bg-emerald-500/15', 'text-emerald-300');
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+      } else if (state === 'pending') {
+        statusBadge.classList.add('border-amber-500/40', 'bg-amber-500/15', 'text-amber-300');
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+      } else if (state === 'sim') {
+        statusBadge.classList.add('border-sky-500/40', 'bg-sky-500/15', 'text-sky-300');
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]';
+      } else {
+        statusBadge.classList.add('border-red-500/40', 'bg-red-500/15', 'text-red-300');
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500';
+      }
+      statusText.textContent = label;
+    }
+
+    // Helper: Tambah baris ke log aktivitas
+    function addLog(message, type = 'info') {
+      const now = new Date();
+      const time = now.toTimeString().split(' ')[0];
+      const line = document.createElement('div');
+      let color = 'text-slate-300';
+      if (type === 'ok') color = 'text-emerald-400';
+      if (type === 'err') color = 'text-red-400';
+      if (type === 'sim') color = 'text-sky-400';
+      if (type === 'warn') color = 'text-amber-300';
+
+      line.className = `${color} flex gap-2 leading-relaxed`;
+      line.innerHTML = `<span class="text-slate-500 shrink-0">[${time}]</span><span>${message}</span>`;
+      logContainer.prepend(line);
+
+      // Batasi maksimal 50 baris agar tetap ringan
+      while (logContainer.children.length > 50) {
+        logContainer.removeChild(logContainer.lastChild);
+      }
+    }
+
+    // Helper: Gerakkan visual robot mini di layar
+    function moveSimRobot(dir, speed) {
+      const stepFactor = (speed / 255) * 14;
+      const maxX = Math.max(40, (arena.clientWidth / 2) - 34);
+      const maxY = Math.max(40, (arena.clientHeight / 2) - 36);
+
+      if (dir === 'left') {
+        robotAngle -= 16;
+        simLabel.textContent = `Simulasi: Belok KIRI (PWM ${speed})`;
+      } else if (dir === 'right') {
+        robotAngle += 16;
+        simLabel.textContent = `Simulasi: Belok KANAN (PWM ${speed})`;
+      } else if (dir === 'fwd' || dir === 'back') {
+        const rad = (robotAngle - 90) * (Math.PI / 180);
+        const sign = dir === 'fwd' ? 1 : -1;
+        robotX += Math.cos(rad) * stepFactor * sign;
+        robotY += Math.sin(rad) * stepFactor * sign;
+        robotX = Math.max(-maxX, Math.min(maxX, robotX));
+        robotY = Math.max(-maxY, Math.min(maxY, robotY));
+        simLabel.textContent = `Simulasi: ${dir === 'fwd' ? 'MAJU' : 'MUNDUR'} (PWM ${speed})`;
+      } else {
+        simLabel.textContent = 'Robot berhenti (STOP)';
+      }
+
+      simRobot.style.transform = `translate(${robotX.toFixed(1)}px, ${robotY.toFixed(1)}px) rotate(${robotAngle}deg)`;
+    }
+
+    // Fungsi Utama: Kirim perintah ke ESP32 atau Simulasi
+    async function sendCommand(dir, isPing = false) {
+      const speed = Number(speedSlider.value);
+      activeDirBadge.textContent = `DIR: ${dir.toUpperCase()}`;
+
+      // Jika bukan ping, perbarui animasi arah robot mini
+      if (!isPing) {
+        moveSimRobot(dir, speed);
+      }
+
+      // Jika Mode Simulasi aktif
+      if (simToggle.checked) {
+        if (isPing) {
+          setConnectionStatus('sim', 'Simulasi Aktif');
+          addLog(`[SIMULASI] Ping OK → /cmd?dir=stop`, 'sim');
+        } else {
+          addLog(`[SIMULASI] GET /cmd?dir=${dir}&spd=${speed} → 200 OK`, 'sim');
+        }
+        return;
+      }
+
+      const endpoint = isPing
+        ? `${getBaseUrl()}/cmd?dir=stop`
+        : `${getBaseUrl()}/cmd?dir=${dir}&spd=${speed}`;
+
+      if (isPing) {
+        setConnectionStatus('pending', 'Menunggu...');
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 1800);
+
+      try {
+        const res = await fetch(endpoint, { method: 'GET', signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (res.ok) {
+          setConnectionStatus('connected', 'Terhubung');
+          addLog(`GET ${endpoint} → ${res.status} OK`, 'ok');
+        } else {
+          setConnectionStatus('disconnected', 'Terputus');
+          addLog(`GET ${endpoint} → HTTP ${res.status}`, 'err');
+        }
+      } catch (err) {
+        clearTimeout(timeoutId);
+        setConnectionStatus('disconnected', 'Terputus');
+        addLog(`Gagal ke ${endpoint} (${err.name === 'AbortError' ? 'Timeout' : 'Tidak terjangkau'})`, 'err');
+      }
+    }
+
+    // Mulai menahan tombol arah
+    function startDrive(dir) {
+      if (activeDir === dir) return;
+      stopDrive(false);
+      activeDir = dir;
+
+      dpadButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.dir === dir);
+      });
+
+      sendCommand(dir);
+      if (dir !== 'stop') {
+        holdTimer = setInterval(() => {
+          sendCommand(dir);
+        }, 120);
+      }
+    }
+
+    // Lepas tombol arah -> otomatis kirim STOP
+    function stopDrive(shouldSendStop = true) {
+      if (holdTimer) {
+        clearInterval(holdTimer);
+        holdTimer = null;
+      }
+      const hadDir = activeDir !== null && activeDir !== 'stop';
+      activeDir = null;
+      dpadButtons.forEach((btn) => btn.classList.remove('active'));
+      if (shouldSendStop && hadDir) {
+        sendCommand('stop');
+      }
+    }
+
+    // Event Pointer (Sentuhan HP & Klik Mouse) pada D-Pad
+    dpadButtons.forEach((btn) => {
+      const dir = btn.dataset.dir;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        btn.setPointerCapture?.(e.pointerId);
+        startDrive(dir);
+      });
+      btn.addEventListener('pointerup', (e) => {
+        e.preventDefault();
+        stopDrive(dir !== 'stop');
+      });
+      btn.addEventListener('pointercancel', () => stopDrive(dir !== 'stop'));
+      btn.addEventListener('lostpointercapture', () => {
+        if (activeDir === dir) stopDrive(dir !== 'stop');
+      });
+    });
+
+    // Event Keyboard: W/A/S/D, Arrow Keys, Spasi
+    const keyMap = {
+      w: 'fwd',
+      arrowup: 'fwd',
+      s: 'back',
+      arrowdown: 'back',
+      a: 'left',
+      arrowleft: 'left',
+      d: 'right',
+      arrowright: 'right',
+      ' ': 'stop',
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement === espUrlInput) return;
+      const key = e.key.toLowerCase();
+      if (key in keyMap) {
+        e.preventDefault();
+        if (e.repeat) return;
+        startDrive(keyMap[key]);
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (document.activeElement === espUrlInput) return;
+      const key = e.key.toLowerCase();
+      if (key in keyMap && keyMap[key] !== 'stop') {
+        stopDrive(true);
+      }
+    });
+
+    // Slider Kecepatan PWM
+    function updateSpeedUI() {
+      const val = Number(speedSlider.value);
+      speedValue.textContent = val;
+      speedPercent.textContent = `${Math.round((val / 255) * 100)}%`;
+    }
+    speedSlider.addEventListener('input', updateSpeedUI);
+    updateSpeedUI();
+
+    // Tombol Ping / Test Koneksi
+    btnPing.addEventListener('click', () => {
+      sendCommand('stop', true);
+    });
+
+    // Toggle Mode Simulasi
+    simToggle.addEventListener('change', () => {
+      if (simToggle.checked) {
+        setConnectionStatus('sim', 'Simulasi Aktif');
+        addLog('Mode Simulasi (Offline Demo) diaktifkan.', 'sim');
+      } else {
+        setConnectionStatus('disconnected', 'Terputus');
+        addLog('Mode Simulasi dimatikan. Siap konek ke ESP32.', 'warn');
+      }
+    });
+
+    // Reset Posisi Robot Mini
+    btnResetPos.addEventListener('click', () => {
+      robotX = 0;
+      robotY = 0;
+      robotAngle = 0;
+      simRobot.style.transform = 'translate(0px, 0px) rotate(0deg)';
+      simLabel.textContent = 'Posisi robot di-reset.';
+    });
+
+    // Bersihkan Log
+    btnClearLog.addEventListener('click', () => {
+      logContainer.innerHTML = '<div class="text-slate-500">Log dibersihkan.</div>';
+    });
+
+    // Kontrol Modal Panduan
+    function openModal() {
+      guideModal.classList.remove('hidden');
+      guideModal.classList.add('flex');
+    }
+    function closeModal() {
+      guideModal.classList.add('hidden');
+      guideModal.classList.remove('flex');
+    }
+    btnOpenGuide.addEventListener('click', openModal);
+    btnCloseGuide.addEventListener('click', closeModal);
+    btnCloseGuideFooter.addEventListener('click', closeModal);
+    guideModal.addEventListener('click', (e) => {
+      if (e.target === guideModal) closeModal();
+    });
+  </script>
+</body>
+</html>
